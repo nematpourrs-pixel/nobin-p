@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Linking, StyleSheet, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { api } from '../src/api';
@@ -24,6 +24,8 @@ export default function MagicLogin(){
  secondary:{height:48,backgroundColor:t.card,borderRadius:16,alignItems:'center',justifyContent:'center',borderWidth:1,borderColor:t.line}
  }),[t]);
  const[working,setWorking]=useState(false);
+ const[sessionCreated,setSessionCreated]=useState(false);
+ const attempted=useRef('');
  const[error,setError]=useState('');
  const valid=/^[a-f0-9]{64}$/.test(ticket)&&target===expected;
  const finish=async()=>{
@@ -32,28 +34,38 @@ export default function MagicLogin(){
      const r=await fetch(API_BASE+'/v1/auth/magic/consume',{method:'POST',headers:{'content-type':'application/json',accept:'application/json'},body:JSON.stringify({ticket,target})});
      const d=await r.json();if(!r.ok||!d.token)throw new Error(d.message||'لینک ورود معتبر نیست.');
      await setSession(d.token,d.user);
+     setSessionCreated(true);
      if(adminMode){
        try{await api('/v1/app-admin/stats')}catch(e:any){throw new Error('مجوز مدیریت سیستم تأیید نشد.');}
        router.replace('/admin-dashboard');
      }else if(businessMode){
-       try { await api('/v1/me/businesses'); router.replace('/business-workspace'); } catch(e:any) { throw new Error('مجوز و اطلاعات مدیریت کسب‌وکار تأیید نشد.'); }
+       // Authentication is complete. Business-list fetching belongs to the workspace,
+       // and transient API/schema failures must never erase a valid session.
+       router.replace('/business-workspace');
      }else{
        const g=d.user?.profile_gender;
        const audience=g==='MALE'||g==='FEMALE'?g:d.user?.service_audience||'ALL';
        await savePrefs({...defaultPrefs,profileGender:g==='MALE'||g==='FEMALE'?g:'UNSPECIFIED',audience});
        router.replace('/');
      }
-   }catch(e:any){await clearSession();setError(e.message||'اتصال با سرور برقرار نشد.');}
+   }catch(e:any){
+     // Clearing an already authenticated session on a secondary request caused login loops.
+     if(!sessionCreated) await clearSession();
+     setError(e.message||'اتصال با سرور برقرار نشد.');
+   }
    finally{setWorking(false);}
  };
- useEffect(()=>{if(valid){void finish();}},[valid,ticket,target]);
+ useEffect(()=>{
+   if(valid&&attempted.current!==ticket){attempted.current=ticket;void finish();}
+ },[valid,ticket,target]);
  return <SafeAreaView edges={['top','bottom']} style={s.root}><View style={s.wrap}>
   <View style={s.symbol}><Ionicons name="shield-checkmark-outline" size={39} color={t.accent}/></View>
-  <NText weight="bold" style={s.title}>ورود امن به نوبین</NText>
-  <NText style={s.text}>لینک ارسال‌شده از ربات بله فقط یک‌بار و تا سه دقیقه معتبر است. برای ورود، دکمه زیر را انتخاب کنید.</NText>
+  <NText weight="bold" style={s.title}>{businessMode?'ورود امن به نوبین کسب‌وکار':'ورود امن به نوبین'}</NText>
+  <NText style={s.text}>لینک ورود بله فقط یک‌بار و تا سه دقیقه معتبر است. پس از تأیید هویت، فضای کاری شما باز می‌شود.</NText>
   {!!error&&<NText style={[s.text,{color:t.danger}]}>{error}</NText>}
   {!valid?<NText style={[s.text,{color:t.danger}]}>این لینک برای این برنامه معتبر نیست. از ربات لینک جدید دریافت کنید.</NText>:null}
-  <TouchableOpacity disabled={!valid||working} accessibilityRole="button" style={[s.button,(!valid||working)&&{opacity:.55}]} onPress={finish}>{working?<ActivityIndicator color="#fff"/>:<NText weight="bold" style={{color:'#fff',fontSize:13}}>ورود به حساب من</NText>}</TouchableOpacity>
+  {businessMode&&sessionCreated?<TouchableOpacity style={s.secondary} onPress={()=>router.replace('/business-workspace')}><NText weight="semi" style={{color:t.accent,fontSize:12}}>ادامه به فضای کاری کسب‌وکار</NText></TouchableOpacity>:null}
+  <TouchableOpacity disabled={!valid||working||sessionCreated} accessibilityRole="button" style={[s.button,(!valid||working)&&{opacity:.55}]} onPress={finish}>{working?<ActivityIndicator color="#fff"/>:<NText weight="bold" style={{color:'#fff',fontSize:13}}>ورود به حساب من</NText>}</TouchableOpacity>
   <TouchableOpacity style={s.secondary} onPress={()=>Linking.openURL('https://ble.ir/nobin_bot?start=login')}><NText weight="semi" style={{color:t.accent,fontSize:12}}>دریافت لینک جدید از ربات بله</NText></TouchableOpacity>
  </View></SafeAreaView>;
 }

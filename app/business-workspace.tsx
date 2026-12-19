@@ -32,14 +32,29 @@ export default function BusinessWorkspace(){
  btnT:{color:'#116451',fontSize:12}
  }),[]);
  const[items,setItems]=useState<any[]>([]);const[bid,setBid]=useState(0);const[loading,setLoading]=useState(true);const[message,setMessage]=useState('');
- const load=useCallback(()=>{getToken().then(token=>{if(!token){setLoading(false);setMessage('برای مدیریت کسب‌وکار با بله وارد شوید.');return;}return api('/v1/me/businesses').then(j=>{const a=j.items||[];setItems(a);setBid(old=>a.some((b:any)=>Number(b.id)===old)?old:Number(a[0]?.id||0));setMessage('');setLoading(false)}).catch(e=>{setMessage(e.message||'ارتباط با سرور برقرار نشد');setLoading(false)})})},[]);
+ const[loginRequired,setLoginRequired]=useState(false);
+ const load=useCallback(async()=>{
+   setLoading(true);
+   try{
+     const token=await getToken();
+     if(!token){setLoginRequired(true);setMessage('برای مدیریت کسب‌وکار با بله وارد شوید.');return;}
+     const j=await api('/v1/me/businesses');
+     const a=Array.isArray(j.items)?j.items:[];
+     setItems(a);setBid(old=>a.some((b:any)=>Number(b.id)===old)?old:Number(a[0]?.id||0));
+     setLoginRequired(false);setMessage('');
+   }catch(e:any){
+     // A temporary server error is NOT an authentication failure.
+     setLoginRequired(e.status===401);
+     setMessage(e.status===401?'نشست شما منقضی شده است؛ از بله دوباره وارد شوید.':(e.message||'دریافت اطلاعات مجموعه ممکن نشد. اتصال سرور را بررسی و دوباره تلاش کنید.'));
+   }finally{setLoading(false)}
+ },[]);
  useFocusEffect(useCallback(()=>{load()},[load]));
  const selected=items.find(x=>Number(x.id)===bid);
  const go=(route:string)=>{if(!bid)return;if(['finance','inventory','reports','bookings'].includes(route))router.push({pathname:'/business-operations',params:{businessId:String(bid),section:route}});else router.push({pathname:('/'+route) as any,params:{businessId:String(bid)}})};
  return <SafeAreaView edges={['top','bottom']} style={s.root}><ScrollView contentContainerStyle={s.content}>
  <NText style={s.eyebrow}>NOBIN BUSINESS</NText><NText weight="extra" style={s.title}>فضای مدیریت کسب‌وکار</NText>
  <View style={s.hero}><NText weight="bold" style={s.heroTitle}>همه ابزارهای سالن، یکجا</NText><NText style={s.heroSub}>خدمات، کارکنان، برنامه کاری، دخل‌وخرج و انبار در فضای کاری یکپارچه و مبتنی بر اطلاعات واقعی سرور.</NText></View>
- {loading?<NText>در حال دریافت کسب‌وکارها…</NText>:message?<View style={s.business}><NText style={s.name}>{message}</NText><TouchableOpacity onPress={()=>router.push('/login')}><NText style={s.btnT}>ورود</NText></TouchableOpacity></View>:items.length===0?<View style={s.business}><NText style={s.name}>هنوز کسب‌وکاری برای مدیریت ندارید.</NText><TouchableOpacity onPress={()=>router.push('/business-register')}><NText style={s.btnT}>ثبت مجموعه</NText></TouchableOpacity></View>:<>
+ {loading?<NText>در حال دریافت کسب‌وکارها…</NText>:message?<View style={s.business}><NText style={s.name}>{message}</NText><TouchableOpacity onPress={()=>loginRequired?router.push('/login'):void load()}><NText style={s.btnT}>{loginRequired?'ورود با بله':'تلاش مجدد'}</NText></TouchableOpacity></View>:items.length===0?<View style={s.business}><NText style={s.name}>هنوز کسب‌وکاری برای مدیریت ندارید.</NText><TouchableOpacity onPress={()=>router.push('/business-register')}><NText style={s.btnT}>ثبت مجموعه</NText></TouchableOpacity></View>:<>
  <NText weight="semi" style={s.name}>مجموعه فعال</NText>
  <View style={{gap:8}}>{items.map(b=><TouchableOpacity key={b.id} style={[s.business,bid===Number(b.id)&&{borderColor:'#13806D',backgroundColor:'#EDF7F2'}]} onPress={()=>setBid(Number(b.id))}><Ionicons name={bid===Number(b.id)?'radio-button-on':'radio-button-off'} size={18} color="#11715F"/><NText weight="semi" style={s.name}>{b.name}</NText><NText style={{fontSize:10,color:'#668278'}}>{b.status==='APPROVED'?'فعال':'در بررسی'}</NText></TouchableOpacity>)}</View>
  <View style={s.grid}>{sections.map(([route,title,sub,ico])=><TouchableOpacity key={route} style={s.tile} onPress={()=>go(route)}><View style={s.tileIcon}><Ionicons name={ico as any} size={20} color="#126B58"/></View><NText weight="bold" style={s.tileTitle}>{title}</NText><NText style={s.tileSub}>{sub}</NText></TouchableOpacity>)}</View>
